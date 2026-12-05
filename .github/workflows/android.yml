@@ -15,6 +15,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-quake2-v1
+
       - name: SDL2 for Android
         run: |
           curl -L -o sdl.zip https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.28.5.zip
@@ -79,6 +86,7 @@ jobs:
           pluginManagement {
               repositories {
                   google()
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
                   mavenCentral()
                   gradlePluginPortal()
               }
@@ -87,6 +95,7 @@ jobs:
           dependencyResolutionManagement {
               repositories {
                   google()
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
                   mavenCentral()
               }
           }
@@ -2124,10 +2133,21 @@ jobs:
           EOF
 
       - name: Gradle build
+        shell: bash
         run: |
           cd apk
           gradle wrapper --gradle-version 8.7 --no-daemon
-          ./gradlew assembleDebug --no-daemon 2>&1 | tee ../gradle.log
+
+          # Maven potrafi odpowiedziec 429 (za duzo zapytan) - ponawiamy
+          ok=0
+          for i in 1 2 3 4 5; do
+            echo "=== proba $i ===" | tee -a ../gradle.log
+            if ./gradlew assembleDebug --no-daemon 2>&1 | tee -a ../gradle.log; then
+              if [ "${PIPESTATUS[0]}" = "0" ]; then ok=1; break; fi
+            fi
+            sleep $((i * 20))
+          done
+          [ "$ok" = "1" ]
 
       - uses: actions/upload-artifact@v4
         if: always()
