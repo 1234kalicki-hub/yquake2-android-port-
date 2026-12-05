@@ -25,6 +25,7 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../../common/header/shared.h"
@@ -175,6 +176,17 @@ Sys_GetCwd(char *buf, size_t size)
 const char *Sys_GetBinaryDir(void)
 {
 	static char exeDir[PATH_MAX] = {0};
+#ifdef __ANDROID__
+	{
+		const char *libdir = getenv("Q2_LIBDIR");
+
+		if (libdir != NULL && libdir[0] != '\0')
+		{
+			Q_strlcpy(exeDir, libdir, sizeof(exeDir));
+			return exeDir;
+		}
+	}
+#endif
 
 	if(exeDir[0] != '\0') {
 		return exeDir;

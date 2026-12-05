@@ -42,8 +42,10 @@ void setCustomCfgDir(const char* dir);
 int
 main(int argc, char **argv)
 {
+#ifndef __ANDROID__
 	// register signal handler
 	registerHandler();
+#endif
 
 	// Setup FPU if necessary
 	Sys_SetupFPU();

@@ -311,7 +311,11 @@ const char* lib_ext = "so";
 static void
 VID_GetRendererLibPath(const char *renderer, char *path, size_t len)
 {
+#ifdef __ANDROID__
+	snprintf(path, len, "%slibref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);
+#else
 	snprintf(path, len, "%sref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);
+#endif
 }
 
 /*

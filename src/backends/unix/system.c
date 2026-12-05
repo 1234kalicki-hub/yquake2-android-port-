@@ -453,7 +453,11 @@ Sys_GetGameAPI(void *parms)
 			return NULL;     /* couldn't find one anywhere */
 		}
 
+#ifdef __ANDROID__
+		snprintf(name, MAX_OSPATH, "%slibgame.so", Sys_GetBinaryDir());
+#else
 		snprintf(name, MAX_OSPATH, "%s/%s", path, gamename);
+#endif
 
 		/* skip it if it just doesn't exist */
 		fp = fopen(name, "rb");
