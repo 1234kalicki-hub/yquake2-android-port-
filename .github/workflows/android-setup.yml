@@ -1,0 +1,86 @@
+name: android-setup
+
+# Uruchom RAZ po zrobieniu forka: nanosi zmiany pod Androida w kodzie
+# i zapisuje je jako zwykly commit w Twoim repo.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Patch Yamagi for Android
+        run: |
+          if grep -q Q2_LIBDIR src/backends/generic/misc.c; then
+            echo "Already patched, nothing to do"
+            exit 0
+          fi
+
+          # SDL_main must be visible to SDL (dlsym), so no hidden visibility
+          sed -i 's/-fvisibility=hidden/-fvisibility=default/' Makefile
+          grep -c 'fvisibility=default' Makefile
+
+          python3 - <<'PY'
+          def patch(path, old, new):
+              s = open(path, encoding='utf-8').read()
+              assert s.count(old) == 1, '%s: anchor found %d times: %r' % (path, s.count(old), old[:60])
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+              print('patched', path)
+
+          # Android: native libs are only loaded from the APK lib dir (passed in Q2_LIBDIR)
+          patch('src/backends/generic/misc.c',
+              '#include <stdio.h>\n#include <string.h>\n',
+              '#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n')
+
+          patch('src/backends/generic/misc.c',
+              'const char *Sys_GetBinaryDir(void)\n{\n\tstatic char exeDir[PATH_MAX] = {0};\n',
+              'const char *Sys_GetBinaryDir(void)\n{\n\tstatic char exeDir[PATH_MAX] = {0};\n'
+              '#ifdef __ANDROID__\n'
+              '\t{\n'
+              '\t\tconst char *libdir = getenv("Q2_LIBDIR");\n\n'
+              '\t\tif (libdir != NULL && libdir[0] != \'\\0\')\n'
+              '\t\t{\n'
+              '\t\t\tQ_strlcpy(exeDir, libdir, sizeof(exeDir));\n'
+              '\t\t\treturn exeDir;\n'
+              '\t\t}\n'
+              '\t}\n'
+              '#endif\n')
+
+          # renderer lib: libref_gles3.so (Android only extracts lib*.so from the APK)
+          patch('src/client/vid/vid.c',
+              '\tsnprintf(path, len, "%sref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);\n',
+              '#ifdef __ANDROID__\n'
+              '\tsnprintf(path, len, "%slibref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);\n'
+              '#else\n'
+              '\tsnprintf(path, len, "%sref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);\n'
+              '#endif\n')
+
+          # game lib: libgame.so (baseq2 only for now)
+          patch('src/backends/unix/system.c',
+              '\t\tsnprintf(name, MAX_OSPATH, "%s/%s", path, gamename);\n',
+              '#ifdef __ANDROID__\n'
+              '\t\tsnprintf(name, MAX_OSPATH, "%slibgame.so", Sys_GetBinaryDir());\n'
+              '#else\n'
+              '\t\tsnprintf(name, MAX_OSPATH, "%s/%s", path, gamename);\n'
+              '#endif\n')
+
+          # Android's runtime (ART) needs its own SIGSEGV handler, do not replace it
+          patch('src/backends/unix/main.c',
+              '\t// register signal handler\n\tregisterHandler();\n',
+              '#ifndef __ANDROID__\n\t// register signal handler\n\tregisterHandler();\n#endif\n')
+          PY
+
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Android port: lib loading, signal handler, visibility" && git push)
