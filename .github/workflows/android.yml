@@ -1044,6 +1044,10 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
               <uses-permission android:name="android.permission.VIBRATE"/>
+              <queries>
+                  <package android:name="com.zerotier.one"/>
+                  <package android:name="com.tailscale.ipn"/>
+              </queries>
 
               <application
                   android:label="Quake II"
@@ -1733,6 +1737,19 @@ jobs:
                       tile("+ Pliki do moda", "pk3 / pak do aktywnego moda", v -> pickModFiles())), mw(8));
                   rc.addView(mods, mw(10));
 
+                  // siec LAN / wirtualna siec (legalnie: oficjalne aplikacje ZeroTier / Tailscale)
+                  LinearLayout lan = card("SIEĆ LAN I WIRTUALNA");
+                  TextView lanInfo = label(localIps(), 12, alpha(T_TEXT[theme], 0xB0), false);
+                  lanInfo.setTextIsSelectable(true);
+                  lan.addView(lanInfo, mw(4));
+                  lan.addView(pair(
+                      tile("Hostuj grę", "serwer deathmatch na tym telefonie", v -> hostDialog()),
+                      tile("Wirtualna sieć", "ZeroTier / Tailscale", v -> vpnMenu())), mw(8));
+                  lan.addView(label("Znajomi wpisują wyświetlony adres IP w polu serwera i dołączają. "
+                      + "Wirtualną sieć zapewniają oficjalne, darmowe aplikacje - launcher nie łączy się "
+                      + "z żadnym obcym serwerem.", 10.5f, alpha(T_TEXT[theme], 0x80), false), mw(6));
+                  rc.addView(lan, mw(10));
+
                   // zapisy
                   LinearLayout sv = card("ZAPISY GRY");
                   savesInfo = label("", 12, alpha(T_TEXT[theme], 0xB0), false);
@@ -1758,6 +1775,8 @@ jobs:
                   set.addView(pair(
                       tile("Edytuj cfg", "autoexec, config, bindy", v -> editCfg()),
                       tile("Skórka sterowania", "własne obrazki PNG", v -> skinMenu())), mw(8));
+                  set.addView(pair(
+                      tile("Opcje gracza", "imię i model z plików", v -> playerOptions()), null), mw(8));
 
                   TextView tl = label("MOTYW", 11, alpha(T_TEXT[theme], 0xA0), true);
                   tl.setLetterSpacing(0.2f);
@@ -1824,6 +1843,86 @@ jobs:
               }
 
               // ================================================================ start gry
+
+              private void startHost(String map, int players) {
+                  if (busy) return;
+                  Intent i = new Intent(this, Q2Activity.class);
+                  if (!selectedMod.isEmpty()) i.putExtra("mod", selectedMod);
+                  i.putExtra("host_map", map);
+                  i.putExtra("host_max", players);
+                  startActivity(i);
+              }
+
+              private String localIps() {
+                  StringBuilder sb = new StringBuilder("Adresy tego telefonu (port 27910):\n");
+                  int n = 0;
+                  try {
+                      for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                          if (!ni.isUp() || ni.isLoopback()) continue;
+                          for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                              if (a instanceof java.net.Inet4Address && !a.isLoopbackAddress()) {
+                                  sb.append(a.getHostAddress()).append("   (").append(ni.getName()).append(")\n");
+                                  n++;
+                              }
+                          }
+                      }
+                  } catch (Exception e) {
+                  }
+                  if (n == 0) sb.append("brak - połącz się z Wi-Fi, hotspotem albo wirtualną siecią");
+                  return sb.toString().trim();
+              }
+
+              private void hostDialog() {
+                  LinearLayout box = vbox();
+                  box.setPadding(dp(16), dp(8), dp(16), 0);
+                  final EditText map = new EditText(this);
+                  map.setSingleLine(true);
+                  map.setHint("Mapa (np. q2dm1)");
+                  map.setText(prefs().getString("host_map", "q2dm1"));
+                  box.addView(map, mw(0));
+                  final EditText max = new EditText(this);
+                  max.setSingleLine(true);
+                  max.setInputType(InputType.TYPE_CLASS_NUMBER);
+                  max.setHint("Maks. graczy (2-16)");
+                  max.setText(String.valueOf(prefs().getInt("host_max", 8)));
+                  box.addView(max, mw(6));
+                  new AlertDialog.Builder(this)
+                      .setTitle("Hostuj grę")
+                      .setView(box)
+                      .setPositiveButton("Start", (d, w) -> {
+                          String m = map.getText().toString().trim().replaceAll("[^A-Za-z0-9_\\-]", "");
+                          if (m.isEmpty()) m = "q2dm1";
+                          int mx = 8;
+                          try { mx = Integer.parseInt(max.getText().toString().trim()); } catch (Exception e) { }
+                          mx = Math.max(2, Math.min(16, mx));
+                          prefs().edit().putString("host_map", m).putInt("host_max", mx).apply();
+                          startHost(m, mx);
+                      })
+                      .setNegativeButton("Anuluj", null)
+                      .show();
+              }
+
+              private void vpnMenu() {
+                  final String[] names = { "ZeroTier One", "Tailscale" };
+                  final String[] pkgs = { "com.zerotier.one", "com.tailscale.ipn" };
+                  new AlertDialog.Builder(this)
+                      .setTitle("Wirtualna sieć")
+                      .setItems(names, (dlg, which) -> {
+                          Intent li = getPackageManager().getLaunchIntentForPackage(pkgs[which]);
+                          if (li == null) {
+                              li = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkgs[which]));
+                          }
+                          try {
+                              startActivity(li);
+                          } catch (Exception e) {
+                              Toast.makeText(this, "Nie można otworzyć aplikacji ani sklepu", Toast.LENGTH_LONG).show();
+                          }
+                      })
+                      .setMessage("Zainstaluj tę samą aplikację u wszystkich graczy i dołączcie do jednej sieci. "
+                          + "Potem tu pojawi się adres IP wirtualnej sieci - wpisz go jako serwer.")
+                      .setNegativeButton("Zamknij", null)
+                      .show();
+              }
 
               private void startGame(String connect) {
                   if (busy) return;
@@ -2774,6 +2873,134 @@ jobs:
 
               // ================================================================ skorka
 
+              // ---------------------------------------------------------- opcje gracza
+
+              private void scanPlayers(File gameDir, java.util.TreeMap<String, java.util.TreeSet<String>> skins,
+                                       java.util.TreeSet<String> hasMd2) {
+                  File pl = new File(gameDir, "players");
+                  File[] models = pl.listFiles();
+                  if (models != null) {
+                      for (File m : models) {
+                          File[] fs = m.listFiles();
+                          if (!m.isDirectory() || fs == null) continue;
+                          for (File f : fs) addPlayerEntry(m.getName().toLowerCase(Locale.ROOT),
+                              f.getName().toLowerCase(Locale.ROOT), skins, hasMd2);
+                      }
+                  }
+                  File[] all = gameDir.listFiles();
+                  if (all == null) return;
+                  for (File f : all) {
+                      String n = f.getName().toLowerCase(Locale.ROOT);
+                      try {
+                          if (n.endsWith(".pk3") || n.endsWith(".zip")) {
+                              java.util.zip.ZipFile z = new java.util.zip.ZipFile(f);
+                              java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+                              while (en.hasMoreElements()) addPlayerPath(en.nextElement().getName(), skins, hasMd2);
+                              z.close();
+                          } else if (n.endsWith(".pak")) {
+                              RandomAccessFile r = new RandomAccessFile(f, "r");
+                              byte[] h = new byte[12];
+                              r.readFully(h);
+                              java.nio.ByteBuffer hb = java.nio.ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                              if (h[0] == 'P' && h[1] == 'A' && h[2] == 'C' && h[3] == 'K') {
+                                  int ofs = hb.getInt(4);
+                                  int len = hb.getInt(8);
+                                  if (len > 0 && len < 16 * 1024 * 1024) {
+                                      byte[] dir = new byte[len];
+                                      r.seek(ofs);
+                                      r.readFully(dir);
+                                      for (int i = 0; i + 64 <= len; i += 64) {
+                                          int e = 0;
+                                          while (e < 56 && dir[i + e] != 0) e++;
+                                          addPlayerPath(new String(dir, i, e, "ISO-8859-1"), skins, hasMd2);
+                                      }
+                                  }
+                              }
+                              r.close();
+                          }
+                      } catch (Exception ex) {
+                      }
+                  }
+              }
+
+              private void addPlayerPath(String path, java.util.TreeMap<String, java.util.TreeSet<String>> skins,
+                                         java.util.TreeSet<String> hasMd2) {
+                  String[] p = path.toLowerCase(Locale.ROOT).replace('\\', '/').split("/");
+                  if (p.length == 3 && p[0].equals("players")) addPlayerEntry(p[1], p[2], skins, hasMd2);
+              }
+
+              private void addPlayerEntry(String model, String file, java.util.TreeMap<String, java.util.TreeSet<String>> skins,
+                                          java.util.TreeSet<String> hasMd2) {
+                  if (file.equals("tris.md2")) {
+                      hasMd2.add(model);
+                      return;
+                  }
+                  int dot = file.lastIndexOf('.');
+                  if (dot <= 0) return;
+                  String ext = file.substring(dot + 1);
+                  String base = file.substring(0, dot);
+                  if (!(ext.equals("pcx") || ext.equals("tga") || ext.equals("png") || ext.equals("jpg"))) return;
+                  if (base.endsWith("_i")) return;   // ikony
+                  java.util.TreeSet<String> s = skins.get(model);
+                  if (s == null) {
+                      s = new java.util.TreeSet<>();
+                      skins.put(model, s);
+                  }
+                  s.add(base);
+              }
+
+              private void playerOptions() {
+                  File base = dataDir(this);
+                  java.util.TreeMap<String, java.util.TreeSet<String>> skins = new java.util.TreeMap<>();
+                  java.util.TreeSet<String> md2 = new java.util.TreeSet<>();
+                  scanPlayers(new File(base, "baseq2"), skins, md2);
+                  if (!selectedMod.isEmpty()) scanPlayers(new File(base, selectedMod), skins, md2);
+
+                  final ArrayList<String> items = new ArrayList<>();
+                  items.add("(domyślny)");
+                  for (String m : skins.keySet()) {
+                      if (!md2.contains(m)) continue;
+                      for (String s : skins.get(m)) items.add(m + "/" + s);
+                  }
+
+                  String curSkin = prefs().getString("pl_skin", "");
+                  int sel = Math.max(0, items.indexOf(curSkin));
+
+                  LinearLayout box = vbox();
+                  box.setPadding(dp(16), dp(8), dp(16), 0);
+                  final EditText name = new EditText(this);
+                  name.setSingleLine(true);
+                  name.setHint("Imię gracza");
+                  name.setText(prefs().getString("pl_name", ""));
+                  box.addView(name, mw(0));
+
+                  String info = items.size() > 1
+                      ? "Modele i skórki znalezione w plikach gry (" + (items.size() - 1) + "):"
+                      : "Nie znaleziono modeli. Skopiuj folder players (z pak0.pak lub pk3) do baseq2.";
+                  box.addView(label(info, 12, 0xFF888888, false), mw(8));
+
+                  final android.widget.ListView lv = new android.widget.ListView(this);
+                  lv.setChoiceMode(android.widget.ListView.CHOICE_MODE_SINGLE);
+                  lv.setAdapter(new android.widget.ArrayAdapter<>(this,
+                      android.R.layout.simple_list_item_single_choice, items));
+                  lv.setItemChecked(sel, true);
+                  lv.setSelection(sel);
+                  box.addView(lv, new LinearLayout.LayoutParams(MATCH, dp(200)));
+
+                  new AlertDialog.Builder(this)
+                      .setTitle("Opcje gracza")
+                      .setView(box)
+                      .setPositiveButton("Zapisz", (d, w) -> {
+                          int pos = lv.getCheckedItemPosition();
+                          String skin = (pos <= 0 || pos >= items.size()) ? "" : items.get(pos);
+                          String nm = name.getText().toString().trim().replaceAll("[^\\p{L}\\p{N} _\\-.]", "");
+                          prefs().edit().putString("pl_name", nm).putString("pl_skin", skin).apply();
+                          Toast.makeText(this, "Zapisano" + (skin.isEmpty() ? "" : ": " + skin), Toast.LENGTH_SHORT).show();
+                      })
+                      .setNegativeButton("Anuluj", null)
+                      .show();
+              }
+
               private void skinMenu() {
                   String[] items = {
                       "Wczytaj obrazki PNG (z telefonu)",
@@ -3093,6 +3320,7 @@ jobs:
                       gameBtns.add(mk("BROŃ−", KeyEvent.KEYCODE_LEFT_BRACKET, 55 * d, h - 280 * d, 32));
                       gameBtns.add(mk("TAB", KeyEvent.KEYCODE_TAB, 50 * d, 48 * d, 28));
                       gameBtns.add(mk("ESC", KeyEvent.KEYCODE_ESCAPE, w - 50 * d, 48 * d, 28));
+                      addItemDefaults(gameBtns);
                   } else {
                       menuBtns.clear();
                       float pcx = 120 * d;
@@ -3104,6 +3332,16 @@ jobs:
                       menuBtns.add(mk("ENTER", KeyEvent.KEYCODE_ENTER, w - 100 * d, h - 100 * d, 44));
                       menuBtns.add(mk("ESC", KeyEvent.KEYCODE_ESCAPE, w - 50 * d, 48 * d, 28));
                   }
+              }
+
+              // przyciski przedmiotow (apteczka, kamizelka itd.): poprzedni/nastepny + uzyj
+              private void addItemDefaults(ArrayList<Btn> list) {
+                  float d = dp;
+                  float w = sw;
+                  float h = sh;
+                  list.add(mk("UŻYJ", KeyEvent.KEYCODE_ENTER, w - 310 * d, h - 170 * d, 32));
+                  list.add(mk("PRZ−", KeyEvent.KEYCODE_DPAD_LEFT, w - 370 * d, h - 95 * d, 28));
+                  list.add(mk("PRZ+", KeyEvent.KEYCODE_DPAD_RIGHT, w - 300 * d, h - 95 * d, 28));
               }
 
               private void loadLayout(boolean game) {
@@ -3134,6 +3372,14 @@ jobs:
                   }
 
                   if (!ok) buildDefaults(game);
+
+                  if (game && ok && prefs.getInt("layout_ver", 0) < 2) {
+                      addItemDefaults(list);
+                      prefs.edit().putInt("layout_ver", 2).apply();
+                      saveLayout(true);
+                  } else if (game && !ok) {
+                      prefs.edit().putInt("layout_ver", 2).apply();
+                  }
 
                   if (game) {
                       String j = prefs.getString("joy", null);
@@ -3699,7 +3945,7 @@ jobs:
           public class Q2Activity extends SDLActivity implements TouchPad.Listener {
 
               // zwieksz, gdy zmieniasz domyslne bindy w touch.cfg (nadpisze plik raz)
-              private static final int TOUCH_CFG_VERSION = 1;
+              private static final int TOUCH_CFG_VERSION = 2;
 
               private static final int S_MENU = 0;
               private static final int S_GAME = 1;
@@ -3714,6 +3960,8 @@ jobs:
               private Button toggle, kbBtn, editBtn, addBtn, switchBtn, resetBtn, doneBtn;
               private String modName = "";
               private String connectAddr = "";
+              private String hostMap = "";
+              private int hostMax = 8;
               private int state = S_MENU;
 
               private final ArrayList<String> keyLabels = new ArrayList<>();
@@ -3741,6 +3989,9 @@ jobs:
                   if (getIntent() != null) {
                       modName = getIntent().getStringExtra("mod");
                       if (modName == null) modName = "";
+                      hostMap = getIntent().getStringExtra("host_map");
+                      if (hostMap == null || !hostMap.matches("[A-Za-z0-9_\\-]{1,40}")) hostMap = "";
+                      hostMax = getIntent().getIntExtra("host_max", 8);
                       connectAddr = getIntent().getStringExtra("connect");
                       if (connectAddr == null || !connectAddr.matches("[A-Za-z0-9.:_\\-\\[\\]]{1,100}")) connectAddr = "";
                   }
@@ -3811,6 +4062,8 @@ jobs:
                           w.write("bind UPARROW invprev\n");
                           w.write("bind DOWNARROW invnext\n");
                           w.write("bind ENTER invuse\n");
+                          w.write("bind LEFTARROW invprev\n");
+                          w.write("bind RIGHTARROW invnext\n");
                           w.close();
                           sp.edit().putInt("touch_cfg_ver", TOUCH_CFG_VERSION).apply();
                       }
@@ -3826,12 +4079,28 @@ jobs:
                   args.add("+exec"); args.add("touch.cfg");
                   args.add("+exec"); args.add("autoexec.cfg");
 
+                  // opcje gracza z launchera (imie i model/skin)
+                  SharedPreferences pp = getSharedPreferences("q2", MODE_PRIVATE);
+                  String plName = pp.getString("pl_name", "");
+                  String plSkin = pp.getString("pl_skin", "");
+                  if (!plName.isEmpty()) {
+                      args.add("+set"); args.add("name"); args.add(plName);
+                  }
+                  if (plSkin.matches("[A-Za-z0-9_\\-]+/[A-Za-z0-9_\\-]+")) {
+                      args.add("+set"); args.add("skin"); args.add(plSkin);
+                  }
+
                   if (modName != null && !modName.isEmpty()) {
                       args.add("+set"); args.add("game"); args.add(modName);
                   }
 
                   if (!connectAddr.isEmpty()) {
                       args.add("+connect"); args.add(connectAddr);
+                  } else if (!hostMap.isEmpty()) {
+                      args.add("+set"); args.add("deathmatch"); args.add("1");
+                      args.add("+set"); args.add("maxclients"); args.add(String.valueOf(Math.max(2, Math.min(16, hostMax))));
+                      args.add("+set"); args.add("public"); args.add("0");
+                      args.add("+map"); args.add(hostMap);
                   }
 
                   return args.toArray(new String[0]);
