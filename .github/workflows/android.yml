@@ -1349,7 +1349,9 @@ jobs:
 
               private EditText etAddr;
               private TextView statusMain, statusInfo, playTitle, playSub, savesInfo;
-              private LinearLayout playBtn, modList;
+              private LinearLayout playBtn, modList, contBtn;
+              private TextView contSub;
+              private String[] lastSave = null;
 
               static File dataDir(Activity a) {
                   File d = a.getExternalFilesDir(null);
@@ -1683,6 +1685,10 @@ jobs:
                   playBtn.addView(playSub);
                   lc.addView(playBtn, mw(12));
 
+                  contBtn = tile("KONTYNUUJ", "", v -> continueGame());
+                  contSub = (TextView) contBtn.getChildAt(1);
+                  lc.addView(contBtn, mw(8));
+
                   LinearLayout st = card("STAN");
                   statusMain = label("", 15, 0xFFFFFFFF, true);
                   statusInfo = label("", 12.5f, T_TEXT[theme], false);
@@ -1922,6 +1928,43 @@ jobs:
                           + "Potem tu pojawi się adres IP wirtualnej sieci - wpisz go jako serwer.")
                       .setNegativeButton("Zamknij", null)
                       .show();
+              }
+
+              // szuka najnowszego zapisu (poza "current") dla aktywnego moda / baseq2
+              private String[] findLastSave() {
+                  String game = selectedMod.isEmpty() ? "baseq2" : selectedMod;
+                  File[] dirs = new File(new File(new File(dataDir(this), ".yq2"), game), "save").listFiles();
+                  if (dirs == null) return null;
+                  File best = null;
+                  long bt = 0;
+                  for (File d : dirs) {
+                      if (!d.isDirectory() || d.getName().equals("current")) continue;
+                      File ssv = new File(d, "server.ssv");
+                      if (!ssv.isFile()) continue;
+                      long t = ssv.lastModified();
+                      if (best == null || t > bt) {
+                          best = d;
+                          bt = t;
+                      }
+                  }
+                  if (best == null) return null;
+                  String when = new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(new Date(bt));
+                  return new String[] { best.getName(), when };
+              }
+
+              private void continueGame() {
+                  if (!hasPak0) {
+                      toast("Najpierw skopiuj pliki gry");
+                      return;
+                  }
+                  if (lastSave == null) {
+                      toast("Brak zapisów - zagraj i zapisz grę");
+                      return;
+                  }
+                  Intent i = new Intent(this, Q2Activity.class);
+                  if (!selectedMod.isEmpty()) i.putExtra("mod", selectedMod);
+                  i.putExtra("load_save", lastSave[0]);
+                  startActivity(i);
               }
 
               private void startGame(String connect) {
@@ -2258,6 +2301,14 @@ jobs:
                   int saves = countSaves();
                   String exp = savedExportTree() != null ? treeName(savedExportTree()) : "nie wybrano";
                   savesInfo.setText("Zapisy w grze: " + saves + "   ·   folder eksportu: " + exp);
+
+                  lastSave = findLastSave();
+                  if (contBtn != null) {
+                      contBtn.setAlpha(pak0 && lastSave != null ? 1f : 0.4f);
+                      contSub.setText(lastSave == null
+                          ? "brak zapisów"
+                          : "ostatni zapis: " + lastSave[0] + "  ·  " + lastSave[1]);
+                  }
 
                   playBtn.setEnabled(pak0 && !busy);
                   playTitle.setText(pak0 ? "GRAJ" : "BRAK PLIKÓW GRY");
@@ -3978,6 +4029,7 @@ jobs:
               private String modName = "";
               private String connectAddr = "";
               private String hostMap = "";
+              private String loadSave = "";
               private int hostMax = 8;
               private int state = S_MENU;
 
@@ -4009,6 +4061,8 @@ jobs:
                       hostMap = getIntent().getStringExtra("host_map");
                       if (hostMap == null || !hostMap.matches("[A-Za-z0-9_\\-]{1,40}")) hostMap = "";
                       hostMax = getIntent().getIntExtra("host_max", 8);
+                      loadSave = getIntent().getStringExtra("load_save");
+                      if (loadSave == null || !loadSave.matches("[A-Za-z0-9_\\-]{1,40}")) loadSave = "";
                       connectAddr = getIntent().getStringExtra("connect");
                       if (connectAddr == null || !connectAddr.matches("[A-Za-z0-9.:_\\-\\[\\]]{1,100}")) connectAddr = "";
                   }
@@ -4027,8 +4081,9 @@ jobs:
 
                   buildKeys();
                   addOverlay();
-                  // auto: jak łączymy / hostujemy → od razu tryb GRA, inaczej MENU
-                  boolean goGame = (connectAddr != null && !connectAddr.isEmpty())
+                  // auto: jak ładujemy zapis / łączymy / hostujemy → od razu tryb GRA, inaczej MENU
+                  boolean goGame = !loadSave.isEmpty()
+                      || (connectAddr != null && !connectAddr.isEmpty())
                       || (hostMap != null && !hostMap.isEmpty());
                   applyState(goGame ? S_GAME : S_MENU);
               }
@@ -4114,7 +4169,9 @@ jobs:
                       args.add("+set"); args.add("game"); args.add(modName);
                   }
 
-                  if (!connectAddr.isEmpty()) {
+                  if (!loadSave.isEmpty()) {
+                      args.add("+load"); args.add(loadSave);
+                  } else if (!connectAddr.isEmpty()) {
                       args.add("+connect"); args.add(connectAddr);
                   } else if (!hostMap.isEmpty()) {
                       args.add("+set"); args.add("deathmatch"); args.add("1");
