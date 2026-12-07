@@ -3322,15 +3322,17 @@ jobs:
                       gameBtns.add(mk("ESC", KeyEvent.KEYCODE_ESCAPE, w - 50 * d, 48 * d, 28));
                       addItemDefaults(gameBtns);
                   } else {
+                      // czysty profil menu: strzałki + ENTER + ESC
+                      // reszta ekranu = lewy przycisk myszy (wybieranie pozycji w menu gry)
                       menuBtns.clear();
-                      float pcx = 120 * d;
-                      float pcy = h - 100 * d;
-                      menuBtns.add(mk("↑", KeyEvent.KEYCODE_DPAD_UP, pcx, pcy - 56 * d, 26));
-                      menuBtns.add(mk("↓", KeyEvent.KEYCODE_DPAD_DOWN, pcx, pcy + 56 * d, 26));
-                      menuBtns.add(mk("←", KeyEvent.KEYCODE_DPAD_LEFT, pcx - 56 * d, pcy, 26));
-                      menuBtns.add(mk("→", KeyEvent.KEYCODE_DPAD_RIGHT, pcx + 56 * d, pcy, 26));
-                      menuBtns.add(mk("ENTER", KeyEvent.KEYCODE_ENTER, w - 100 * d, h - 100 * d, 44));
-                      menuBtns.add(mk("ESC", KeyEvent.KEYCODE_ESCAPE, w - 50 * d, 48 * d, 28));
+                      float pcx = 110 * d;
+                      float pcy = h - 110 * d;
+                      menuBtns.add(mk("↑", KeyEvent.KEYCODE_DPAD_UP, pcx, pcy - 58 * d, 28));
+                      menuBtns.add(mk("↓", KeyEvent.KEYCODE_DPAD_DOWN, pcx, pcy + 58 * d, 28));
+                      menuBtns.add(mk("←", KeyEvent.KEYCODE_DPAD_LEFT, pcx - 58 * d, pcy, 28));
+                      menuBtns.add(mk("→", KeyEvent.KEYCODE_DPAD_RIGHT, pcx + 58 * d, pcy, 28));
+                      menuBtns.add(mk("ENTER", KeyEvent.KEYCODE_ENTER, w - 95 * d, h - 110 * d, 48));
+                      menuBtns.add(mk("ESC", KeyEvent.KEYCODE_ESCAPE, w - 50 * d, 48 * d, 30));
                   }
               }
 
@@ -3565,7 +3567,15 @@ jobs:
                       }
                   }
 
-                  if (menuMode) return false;
+                  // w menu: każde kliknięcie poza przyciskami = lewy przycisk myszy (czyste wybieranie w menu gry)
+                  if (menuMode) {
+                      SDLActivity.onNativeMouse(MotionEvent.BUTTON_PRIMARY, MotionEvent.ACTION_DOWN, x, y, false);
+                      // zapamiętaj pointer żeby przy UP wysłać mouse up
+                      lookPtr = id; // reuse lookPtr as "menu mouse pointer"
+                      lookLastX = x;
+                      lookLastY = y;
+                      return true;
+                  }
 
                   float dx = x - joyCx;
                   float dy = y - joyCy;
@@ -3588,7 +3598,7 @@ jobs:
                   for (Btn b : active()) {
                       if (b.pointer == id) {
                           // trzymasz OGIEN i ten sam palec przesuwa kamere
-                          if (b.key == 0) {
+                          if (b.key == 0 && !menuMode) {
                               look(x - b.lastX, y - b.lastY);
                               b.lastX = x;
                               b.lastY = y;
@@ -3597,7 +3607,10 @@ jobs:
                       }
                   }
 
-                  if (menuMode) return;
+                  if (menuMode) {
+                      // w menu nie robimy free looka, tylko klik
+                      return;
+                  }
 
                   if (id == movePtr) {
                       updateMoveFromStick(x, y);
@@ -3627,6 +3640,10 @@ jobs:
                   }
 
                   if (id == lookPtr) {
+                      if (menuMode) {
+                          // zakończ kliknięcie myszy w menu
+                          SDLActivity.onNativeMouse(0, MotionEvent.ACTION_UP, lookLastX, lookLastY, false);
+                      }
                       lookPtr = -1;
                   }
               }
@@ -4010,7 +4027,11 @@ jobs:
 
                   buildKeys();
                   addOverlay();
-                  applyState(S_MENU);
+                  // auto: jak ładujemy grę / łączymy / hostujemy → od razu tryb GRA, inaczej MENU
+                  boolean goGame = (loadSave != null && !loadSave.isEmpty())
+                      || (connectAddr != null && !connectAddr.isEmpty())
+                      || (hostMap != null && !hostMap.isEmpty());
+                  applyState(goGame ? S_GAME : S_MENU);
               }
 
               // prosi system o najwyzsze odswiezanie ekranu (np. 90/120 Hz) przy tej samej rozdzielczosci
@@ -4263,7 +4284,8 @@ jobs:
               @Override
               public void onEsc() {
                   runOnUiThread(() -> {
-                      if (state == S_GAME) applyState(S_MENU);
+                      // ESC zawsze wraca do trybu MENU (nawigacja po menu gry)
+                      if (state != S_MENU) applyState(S_MENU);
                   });
               }
 
