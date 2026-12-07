@@ -4027,9 +4027,8 @@ jobs:
 
                   buildKeys();
                   addOverlay();
-                  // auto: jak ładujemy grę / łączymy / hostujemy → od razu tryb GRA, inaczej MENU
-                  boolean goGame = (loadSave != null && !loadSave.isEmpty())
-                      || (connectAddr != null && !connectAddr.isEmpty())
+                  // auto: jak łączymy / hostujemy → od razu tryb GRA, inaczej MENU
+                  boolean goGame = (connectAddr != null && !connectAddr.isEmpty())
                       || (hostMap != null && !hostMap.isEmpty());
                   applyState(goGame ? S_GAME : S_MENU);
               }
